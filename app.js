@@ -3,7 +3,7 @@
    Hecho por Facundo Burgos · @facuuuburgos */
 'use strict';
 
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const PLANILLA = 'https://docs.google.com/spreadsheets/d/1lTUp5c3YC7W_cGC-nuNI-y2ov4PR3kuiK0ygVX6-8Ac/edit';
 const INICIO_NORMAL = '2026-09'; // "lo normal" = promedio de los últimos 3 meses completos desde acá
 const INICIO_DATOS = '2026-06';
@@ -166,13 +166,17 @@ function ctx(m) {
   const completos = mesesDisponibles().filter((x) => x < m && x >= INICIO_NORMAL).slice(-3);
   return { m, enCurso, dm, dia, completos };
 }
+// Gastos comunes: lo que te toca (mail de Alicia, vía la hoja "Gastos fijos") contra lo que transferiste.
+const comunesDebe = (m) => sum((Array.isArray(S.registro) ? S.registro : []).filter((f) => f.mes === m && f.tipo === 'Gasto' && /COMUNES/i.test(f.concepto)), (f) => +f.monto || 0);
+const comunesPagado = (m) => gastoDe(deMes(m).filter((r) => r.cat === 'Gastos comunes'));
 function proyFijos(c) {
   const hab = deMes(c.m).filter((r) => habitual(r) && esFijo(r));
   let total = gastoDe(hab);
   if (!c.enCurso) return total;
   const claves = [...new Set(S.rows.filter((r) => c.completos.includes(r.mes) && esFijo(r) && r.gasto > 0).map(claveFijo))];
   claves.forEach((k) => {
-    const prom = mean(c.completos, (m) => gastoDe(deMes(m).filter((r) => habitual(r) && esFijo(r) && claveFijo(r) === k)));
+    const debe = k === 'Gastos comunes' ? comunesDebe(c.m) : 0;
+    const prom = debe || mean(c.completos, (m) => gastoDe(deMes(m).filter((r) => habitual(r) && esFijo(r) && claveFijo(r) === k)));
     total += Math.max(0, prom - gastoDe(hab.filter((r) => claveFijo(r) === k)));
   });
   return total;
@@ -446,6 +450,12 @@ function alertasHTML(m) {
         : `Llevás ${money(r.este)} y, a este ritmo, cerrarías el mes en unos ${money(r.proyectado)}. Lo normal son ${money(r.promedio)}.`, ['Ver detalle', `cat:${r.cat}`]]));
     cats.filter((r) => r.promedio > 1500 && r.proyectado < r.promedio * 0.6 && !FIJAS.includes(r.cat) && !SIN_RASTRO.includes(r.cat)).slice(0, 1)
       .forEach((r) => out.push(['down', 'ok', `Bien con ${catN(r.cat).toLowerCase()}`, `Llevás ${money(r.este)}; vas camino a unos ${money(r.proyectado)}, menos que tu promedio de ${money(r.promedio)}.`, null]));
+  }
+  const debe = comunesDebe(m), pago = comunesPagado(m);
+  if (debe > 0) {
+    if (pago >= debe - 5) out.push(['check', 'ok', 'Gastos comunes pagos', `Transferiste ${money(pago)} a la cuenta del BROU. Te tocaban ${money(debe)}.`, null]);
+    else if (pago > 0) out.unshift(['cal', 'bad', 'Gastos comunes: falta una parte', `Transferiste ${money(pago)} de ${money(debe)}. Te faltan ${money(debe - pago)}.`, null]);
+    else if (m === mesHoy()) out.unshift(['cal', 'bad', 'Gastos comunes pendientes', `Este mes te tocan ${money(debe)}. Todavía no vi la transferencia a la cuenta del BROU.`, null]);
   }
   fijosLista(m).filter((r) => r.nuevo).slice(0, 1).forEach((r) => out.unshift(['cal', '', `Nuevo gasto fijo: ${r.gasto}`, `Se repite todos los meses desde ${mesSolo(r.desde)}: unos ${money(r.porMes)} por mes.`, ['Ver tus fijos', 'go:fijos']]));
   const sr = mean(c.completos, (x) => gastoDe(deMes(x).filter((r) => SIN_RASTRO.includes(r.cat))));
