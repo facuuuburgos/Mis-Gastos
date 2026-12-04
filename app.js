@@ -3,7 +3,7 @@
    Hecho por Facundo Burgos · @facuuuburgos */
 'use strict';
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const PLANILLA = 'https://docs.google.com/spreadsheets/d/1lTUp5c3YC7W_cGC-nuNI-y2ov4PR3kuiK0ygVX6-8Ac/edit';
 const INICIO_NORMAL = '2026-09'; // "lo normal" = promedio de los últimos 3 meses completos desde acá
 const INICIO_DATOS = '2026-06';
@@ -1015,6 +1015,8 @@ async function buscarVersion() {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
     const j = await r.json();
     if (j.v && j.v !== VERSION) {
+      if (sessionStorage.getItem('mg-recargo') === j.v) return; // ya lo intentó: no entrar en un bucle de recargas
+      sessionStorage.setItem('mg-recargo', j.v);
       sessionStorage.setItem('mg-actualizada', j.v);
       if (navigator.serviceWorker) { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); }
       location.reload();
@@ -1037,12 +1039,13 @@ async function buscarVersion() {
   const ver = sessionStorage.getItem('mg-actualizada');
   if (ver && ver === VERSION) { sessionStorage.removeItem('mg-actualizada'); setTimeout(() => toast('La app se actualizó a la versión ' + VERSION), 400); }
 
-  const cache = LS.get('cache', null);
-  if (cache) { S.at = LS.get('cacheAt', 0); preparar(cache); }
+  let cache = LS.get('cache', null);
+  if (cache) { try { S.at = LS.get('cacheAt', 0); preparar(cache); } catch (e) { console.error(e); LS.set('cache', null); cache = null; S.raw = null; } }
   const tab = location.hash.slice(1);
   S.tab = PANT[tab] ? tab : 'inicio';
   if (cache) ir(S.tab); else render();
   cargar(true).then(() => { if (S.raw && !cache) toast('¡Listo! Ya tenés tus datos.'); });
+  window.MG_OK = true;
   buscarVersion();
 
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { buscarVersion(); cargar(false); } });

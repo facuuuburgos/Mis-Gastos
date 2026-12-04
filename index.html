@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=1.0.3">
 </head>
 <body>
   <main class="app" id="app">
@@ -39,6 +39,31 @@
     </div>
   </nav>
 
-  <script src="app.js"></script>
+  <div id="rescate" hidden style="position:fixed;inset:0;z-index:99;background:#0a0c0b;color:#e8ece9;font:16px -apple-system,system-ui,sans-serif;padding:60px 24px;text-align:center">
+    <p style="font-size:20px;font-weight:600;margin:0 0 8px">La app no pudo arrancar</p>
+    <p id="rescateMsg" style="color:#8a938e;font-size:13px;margin:0 0 24px;word-break:break-word"></p>
+    <button id="rescateBtn" style="background:#5fd38d;color:#0a0c0b;border:0;border-radius:14px;padding:14px 22px;font-size:16px;font-weight:600">Reparar y volver a abrir</button>
+    <p style="color:#8a938e;font-size:12px;margin-top:16px">Tu conexión con la planilla se mantiene.</p>
+  </div>
+  <script>
+    (function () {
+      var mostrar = function (msg) {
+        if (window.MG_OK) return;
+        var r = document.getElementById('rescate'); if (!r) return;
+        document.getElementById('rescateMsg').textContent = msg || '';
+        r.hidden = false;
+      };
+      window.addEventListener('error', function (e) { mostrar(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+      window.addEventListener('unhandledrejection', function (e) { mostrar(String(e.reason && e.reason.message || e.reason)); });
+      setTimeout(function () { mostrar('Tardó demasiado en cargar.'); }, 12000);
+      document.getElementById('rescateBtn').addEventListener('click', async function () {
+        try { localStorage.removeItem('mg-cache'); localStorage.removeItem('mg-cacheAt'); sessionStorage.clear(); } catch (e) {}
+        try { if (navigator.serviceWorker) { var rs = await navigator.serviceWorker.getRegistrations(); for (var i = 0; i < rs.length; i++) await rs[i].unregister(); } } catch (e) {}
+        try { if (window.caches) { var ks = await caches.keys(); for (var j = 0; j < ks.length; j++) await caches.delete(ks[j]); } } catch (e) {}
+        location.replace(location.pathname + '?r=' + Date.now());
+      });
+    })();
+  </script>
+  <script src="app.js?v=1.0.3"></script>
 </body>
 </html>
