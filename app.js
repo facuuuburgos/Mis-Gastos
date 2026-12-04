@@ -3,7 +3,7 @@
    Hecho por Facundo Burgos · @facuuuburgos */
 'use strict';
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const PLANILLA = 'https://docs.google.com/spreadsheets/d/1lTUp5c3YC7W_cGC-nuNI-y2ov4PR3kuiK0ygVX6-8Ac/edit';
 const INICIO_NORMAL = '2026-09'; // "lo normal" = promedio de los últimos 3 meses completos desde acá
 const INICIO_DATOS = '2026-06';
@@ -177,7 +177,19 @@ function proyFijos(c) {
   });
   return total;
 }
-const proyVariable = (c) => { const v = gastoDe(deMes(c.m).filter((r) => habitual(r) && !esFijo(r))); return c.enCurso ? v / c.dia * c.dm : v; };
+// Proyección: lo gastado + lo que falta del mes a un ritmo que mezcla el de este mes con el normal.
+// Al principio del mes pesa más lo normal (pocos días dicen poco); a medida que avanza, pesa más lo real.
+function proyectar(este, promedio, c) {
+  if (!c.enCurso) return este;
+  const w = c.dia / c.dm;
+  const ritmo = w * (este / c.dia) + (1 - w) * (promedio / c.dm);
+  return este + ritmo * (c.dm - c.dia);
+}
+const proyVariable = (c) => {
+  const de = (m) => gastoDe(deMes(m).filter((r) => habitual(r) && !esFijo(r)));
+  const v = de(c.m);
+  return c.enCurso ? proyectar(v, c.completos.length ? mean(c.completos, de) : v / c.dia * c.dm, c) : v;
+};
 const proyHabitual = (c) => proyFijos(c) + proyVariable(c);
 
 function resumen(m) {
@@ -202,7 +214,7 @@ function categorias(m) {
     const de = (x) => gastoDe(deMes(x).filter((r) => r.cat === cat && habitual(r)));
     const promedio = mean(c.completos, de);
     const este = de(m);
-    const proyectado = !c.enCurso ? este : FIJAS.includes(cat) ? Math.max(este, promedio) : este / c.dia * c.dm;
+    const proyectado = !c.enCurso ? este : FIJAS.includes(cat) ? Math.max(este, promedio) : proyectar(este, promedio, c);
     return { cat, promedio, este, proyectado };
   }).filter((r) => r.promedio > 0 || r.este > 0).sort((a, b) => b.este - a.este);
 }
@@ -429,9 +441,11 @@ function alertasHTML(m) {
   if (c.enCurso) {
     cats.filter((r) => !SIN_RASTRO.includes(r.cat) && r.promedio > 0 && r.proyectado - r.promedio > Math.max(1000, r.promedio * 0.4))
       .sort((a, b) => (b.proyectado - b.promedio) - (a.proyectado - a.promedio)).slice(0, 2)
-      .forEach((r) => out.push(['up', '', `${catN(r.cat)} viene alto`, `Vas camino a ${money(r.proyectado)} este mes; lo normal son ${money(r.promedio)}. Son ${money(r.proyectado - r.promedio)} de más.`, ['Ver detalle', `cat:${r.cat}`]]));
+      .forEach((r) => out.push(['up', '', `${catN(r.cat)} viene alto`, r.este >= r.promedio
+        ? `Ya llevás ${money(r.este)} este mes, más de lo que gastás normalmente en todo un mes (${money(r.promedio)}).`
+        : `Llevás ${money(r.este)} y, a este ritmo, cerrarías el mes en unos ${money(r.proyectado)}. Lo normal son ${money(r.promedio)}.`, ['Ver detalle', `cat:${r.cat}`]]));
     cats.filter((r) => r.promedio > 1500 && r.proyectado < r.promedio * 0.6 && !FIJAS.includes(r.cat) && !SIN_RASTRO.includes(r.cat)).slice(0, 1)
-      .forEach((r) => out.push(['down', 'ok', `Bien con ${catN(r.cat).toLowerCase()}`, `Vas a ${money(r.proyectado)}, menos que tu promedio de ${money(r.promedio)}.`, null]));
+      .forEach((r) => out.push(['down', 'ok', `Bien con ${catN(r.cat).toLowerCase()}`, `Llevás ${money(r.este)}; vas camino a unos ${money(r.proyectado)}, menos que tu promedio de ${money(r.promedio)}.`, null]));
   }
   fijosLista(m).filter((r) => r.nuevo).slice(0, 1).forEach((r) => out.unshift(['cal', '', `Nuevo gasto fijo: ${r.gasto}`, `Se repite todos los meses desde ${mesSolo(r.desde)}: unos ${money(r.porMes)} por mes.`, ['Ver tus fijos', 'go:fijos']]));
   const sr = mean(c.completos, (x) => gastoDe(deMes(x).filter((r) => SIN_RASTRO.includes(r.cat))));
