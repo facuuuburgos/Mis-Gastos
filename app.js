@@ -3,7 +3,7 @@
    Hecho por Facundo Burgos · @facuuuburgos */
 'use strict';
 
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const PLANILLA = 'https://docs.google.com/spreadsheets/d/1lTUp5c3YC7W_cGC-nuNI-y2ov4PR3kuiK0ygVX6-8Ac/edit';
 const INICIO_NORMAL = '2026-09'; // "lo normal" = promedio de los últimos 3 meses completos desde acá
 const INICIO_DATOS = '2026-06';
@@ -39,6 +39,7 @@ const ICON = {
   up: '<path d="M4 17l6-6 4 4 6-6M14 9h6v6"/>',
   down: '<path d="M4 7l6 6 4-4 6 6M14 15h6V9"/>',
   coins: '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v4c0 1.7 2.7 3 6 3s6-1.3 6-3V7M9 14v4c0 1.7 2.7 3 6 3s6-1.3 6-3v-4c0-1.7-2.7-3-6-3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   plane: '<path d="M10.5 13.5L3 11l1.5-1.5 8 1L17 6a2.1 2.1 0 0 1 3 3l-4.5 4.5 1 8L15 23l-2.5-7.5L9 19v3l-2 1-1-4-4-1 1-2h3z"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
@@ -92,8 +93,8 @@ const catG = (c) => (CAT[c] || [0, 0, 'Otros'])[2];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = new Intl.NumberFormat('es-UY', { maximumFractionDigits: 0 });
-const money = (v) => (v < 0 ? '-$ ' : '$ ') + fmt.format(Math.abs(Math.round(v)));
-const moneyS = (v) => (v > 0 ? '+$ ' : v < 0 ? '-$ ' : '$ ') + fmt.format(Math.abs(Math.round(v)));
+const money = (v) => (v < 0 ? '-$\u00a0' : '$\u00a0') + fmt.format(Math.abs(Math.round(v)));
+const moneyS = (v) => (v > 0 ? '+$\u00a0' : v < 0 ? '-$\u00a0' : '$\u00a0') + fmt.format(Math.abs(Math.round(v)));
 const pct = (v) => (Math.round(v * 100)) + '%';
 const sum = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
 const mean = (a, f) => (a.length ? sum(a, f) / a.length : 0);
@@ -383,6 +384,8 @@ function haceCuanto(t) {
   return `hace ${Math.round(s / 86400)} días`;
 }
 
+// Marca para números que NO son del mes actual (promedios o históricos).
+const hist = (t = 'promedio') => `<span class="hist">${ic('clock', '')}${t}</span>`;
 function vInicio() {
   const el = $('#s-inicio');
   const m = S.mes, r = resumen(m), c = r.c;
@@ -414,21 +417,21 @@ function vInicio() {
         ${r.normal ? `<b style="left:calc(${Math.min(100, r.normal / lim * 100)}% - 1px)"></b>` : ''}
       </div>
       <div class="split">
-        <div><p class="label">${c.enCurso ? 'Proyección' : 'Lo normal'}</p><p class="mid">${money(c.enCurso ? r.proyeccion : r.normal)}</p>
-          ${c.enCurso && r.normal ? `<p class="small ${proyVsNormal > 0.05 ? 'amber' : 'green'}" style="margin:2px 0 0">${proyVsNormal >= 0 ? '+' : ''}${pct(proyVsNormal)} vs. tu normal</p>` : ''}</div>
+        <div><p class="label">${c.enCurso ? 'Estimado a fin de mes' : 'Tu promedio ' + hist()}</p><p class="mid ${c.enCurso ? '' : 'histv'}">${money(c.enCurso ? r.proyeccion : r.normal)}</p>
+          ${c.enCurso && r.normal ? `<p class="small ${proyVsNormal > 0.05 ? 'amber' : 'green'}" style="margin:2px 0 0">${proyVsNormal >= 0 ? '+' : ''}${pct(proyVsNormal)} vs. tu promedio (${money(r.normal)})</p>` : ''}</div>
         <div><p class="label">${c.enCurso ? 'Saldo disponible' : 'Te sobró'}</p><p class="mid ${r.saldo >= 0 ? 'green' : 'red'}">${money(r.saldo)}</p>
-          <p class="small muted" style="margin:2px 0 0">ingresos menos gastos</p></div>
+          <p class="small muted" style="margin:2px 0 0">ingresos menos gastos de ${mesSolo(m)}</p></div>
       </div>
     </div>
 
     <div class="row2">
-      <div class="card tight" data-go="plan"><p class="label">Ingresos del mes</p><p class="mid green">${money(r.ingresos)}</p><p class="xs muted" style="margin:4px 0 0">${r.wise ? money(r.wise) + ' por Wise' : 'anotalos en la planilla'}</p></div>
-      <div class="card tight" data-go="plan"><p class="label">Sueldo ideal</p><p class="mid">${money(n.ideal.v)}</p><p class="xs muted" style="margin:4px 0 0">para ahorrar el ${prefs.ahorro}%</p></div>
+      <div class="card tight" data-go="plan"><p class="label">Ingresos de ${mesSolo(m)}</p><p class="mid green">${money(r.ingresos)}</p><p class="xs muted" style="margin:4px 0 0">${r.wise ? money(r.wise) + ' por Wise' : 'anotalos en la planilla'}</p></div>
+      <div class="card tight histc" data-go="plan"><p class="label">Sueldo ideal ${hist()}</p><p class="mid histv">${money(n.ideal.v)}</p><p class="xs muted" style="margin:4px 0 0">con tus gastos promedio, para ahorrar el ${prefs.ahorro}%</p></div>
     </div>
 
     <div class="card" data-go="analisis" style="cursor:pointer">
-      <h2>Distribución de gastos <span class="link">${ic('right', '')}</span></h2>
-      ${grupos.length ? `<div class="donut">${donut(grupos)}<div class="leg">${grupos.sort((a, b) => b.v - a.v).map((g) => `<div><i style="background:${g.color}"></i><span>${g.g}</span><span class="muted num">${pct(g.v / totalG)}</span></div>`).join('')}</div></div>` : '<p class="vacio">Todavía no hay gastos este mes.</p>'}
+      <h2>Gastos de ${mesSolo(m)} por tipo <span class="link">${ic('right', '')}</span></h2>
+      ${grupos.length ? `<div class="donut">${donut(grupos)}<div class="leg">${grupos.sort((a, b) => b.v - a.v).map((g) => `<div><i style="background:${g.color}"></i><span>${g.g}</span><span class="num">${money(g.v)}</span><span class="muted num" style="min-width:34px;text-align:right">${pct(g.v / totalG)}</span></div>`).join('')}</div></div>` : '<p class="vacio">Todavía no hay gastos este mes.</p>'}
     </div>
 
     <div class="card"><h2>Alertas y recomendaciones</h2><div id="alertas">${alertasHTML(m)}</div></div>
@@ -446,10 +449,10 @@ function alertasHTML(m) {
     cats.filter((r) => !SIN_RASTRO.includes(r.cat) && r.promedio > 0 && r.proyectado - r.promedio > Math.max(1000, r.promedio * 0.4))
       .sort((a, b) => (b.proyectado - b.promedio) - (a.proyectado - a.promedio)).slice(0, 2)
       .forEach((r) => out.push(['up', '', `${catN(r.cat)} viene alto`, r.este >= r.promedio
-        ? `Ya llevás ${money(r.este)} este mes, más de lo que gastás normalmente en todo un mes (${money(r.promedio)}).`
-        : `Llevás ${money(r.este)} y, a este ritmo, cerrarías el mes en unos ${money(r.proyectado)}. Lo normal son ${money(r.promedio)}.`, ['Ver detalle', `cat:${r.cat}`]]));
+        ? `Este mes llevás ${money(r.este)}. Tu promedio para un mes entero es ${money(r.promedio)}.`
+        : `Este mes llevás ${money(r.este)}; estimado a fin de mes: ${money(r.proyectado)}. Tu promedio mensual: ${money(r.promedio)}.`, ['Ver detalle', `cat:${r.cat}`]]));
     cats.filter((r) => r.promedio > 1500 && r.proyectado < r.promedio * 0.6 && !FIJAS.includes(r.cat) && !SIN_RASTRO.includes(r.cat)).slice(0, 1)
-      .forEach((r) => out.push(['down', 'ok', `Bien con ${catN(r.cat).toLowerCase()}`, `Llevás ${money(r.este)}; vas camino a unos ${money(r.proyectado)}, menos que tu promedio de ${money(r.promedio)}.`, null]));
+      .forEach((r) => out.push(['down', 'ok', `Bien con ${catN(r.cat).toLowerCase()}`, `Este mes llevás ${money(r.este)}; estimado a fin de mes: ${money(r.proyectado)}. Tu promedio mensual: ${money(r.promedio)}.`, null]));
   }
   const debe = comunesDebe(m), pago = comunesPagado(m);
   if (debe > 0) {
@@ -457,9 +460,10 @@ function alertasHTML(m) {
     else if (pago > 0) out.unshift(['cal', 'bad', 'Gastos comunes: falta una parte', `Transferiste ${money(pago)} de ${money(debe)}. Te faltan ${money(debe - pago)}.`, null]);
     else if (m === mesHoy()) out.unshift(['cal', 'bad', 'Gastos comunes pendientes', `Este mes te tocan ${money(debe)}. Todavía no vi la transferencia a la cuenta del BROU.`, null]);
   }
-  fijosLista(m).filter((r) => r.nuevo).slice(0, 1).forEach((r) => out.unshift(['cal', '', `Nuevo gasto fijo: ${r.gasto}`, `Se repite todos los meses desde ${mesSolo(r.desde)}: unos ${money(r.porMes)} por mes.`, ['Ver tus fijos', 'go:fijos']]));
+  fijosLista(m).filter((r) => r.nuevo).slice(0, 1).forEach((r) => out.unshift(['cal', '', `Nuevo gasto fijo: ${r.gasto}`, `Se repite todos los meses desde ${mesSolo(r.desde)}: en promedio ${money(r.porMes)} por mes.`, ['Ver tus fijos', 'go:fijos']]));
   const sr = mean(c.completos, (x) => gastoDe(deMes(x).filter((r) => SIN_RASTRO.includes(r.cat))));
-  if (sr > 3000) out.push(['cash', 'bad', 'Plata sin rastrear', `${money(sr)} por mes entre efectivo, Prex y transferencias sin nombre.`, ['Ver detalle', 'go:analisis:rastro']]);
+  const srEste = gastoDe(deMes(m).filter((r) => SIN_RASTRO.includes(r.cat)));
+  if (srEste > 0) out.push(['cash', 'bad', 'Plata sin rastrear', `Este mes: ${money(srEste)} entre efectivo, Prex y transferencias sin nombre. Tu promedio: ${money(sr)} por mes.`, ['Ver detalle', 'go:analisis:rastro']]);
   if (!out.length) out.push(['check', 'ok', 'Todo en orden', 'Ninguna categoría está muy por encima de lo normal.', null]);
   return out.map(([i, k, t, d, a]) => `<div class="alert"><div class="ico ${k}">${ic(i === 'up' ? 'bulb' : i)}</div><div class="grow"><p class="t">${esc(t)}</p><p class="d">${esc(d)}</p>${a ? `<button class="lnk" data-accion="${esc(a[1])}">${a[0]} →</button>` : ''}</div></div>`).join('');
 }
