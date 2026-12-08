@@ -3,7 +3,7 @@
    Hecho por Facundo Burgos · @facuuuburgos */
 'use strict';
 
-const VERSION = '1.0.6';
+const VERSION = '1.0.7';
 const PLANILLA = 'https://docs.google.com/spreadsheets/d/1lTUp5c3YC7W_cGC-nuNI-y2ov4PR3kuiK0ygVX6-8Ac/edit';
 const INICIO_NORMAL = '2026-09'; // "lo normal" = promedio de los últimos 3 meses completos desde acá
 const INICIO_DATOS = '2026-06';
@@ -170,6 +170,13 @@ function ctx(m) {
 // Gastos comunes: lo que te toca (mail de Alicia, vía la hoja "Gastos fijos") contra lo que transferiste.
 const comunesDebe = (m) => sum((Array.isArray(S.registro) ? S.registro : []).filter((f) => f.mes === m && f.tipo === 'Gasto' && /COMUNES/i.test(f.concepto)), (f) => +f.monto || 0);
 const comunesPagado = (m) => gastoDe(deMes(m).filter((r) => r.cat === 'Gastos comunes'));
+// Pagos de la tarjeta de crédito (avisos de Itaú, Paganza o Abitab que lee la planilla).
+const pagosTarjeta = (m) => deMes(m).filter((r) => r.tipo === 'Pago de tarjeta');
+function textoPago(lista) {
+  const uyu = sum(lista.filter((r) => r.moneda !== 'USD'), (r) => r.monto), usd = sum(lista.filter((r) => r.moneda === 'USD'), (r) => r.monto);
+  return [uyu ? money(uyu) : '', usd ? 'US$\u00a0' + usd.toFixed(2).replace('.', ',') : ''].filter(Boolean).join(' + ');
+}
+const diaDe = (r) => +r.fecha.slice(8, 10);
 function proyFijos(c) {
   const hab = deMes(c.m).filter((r) => habitual(r) && esFijo(r));
   let total = gastoDe(hab);
@@ -460,6 +467,18 @@ function alertasHTML(m) {
     else if (pago > 0) out.unshift(['cal', 'bad', 'Gastos comunes: falta una parte', `Transferiste ${money(pago)} de ${money(debe)}. Te faltan ${money(debe - pago)}.`, null]);
     else if (m === mesHoy()) out.unshift(['cal', 'bad', 'Gastos comunes pendientes', `Este mes te tocan ${money(debe)}. Todavía no vi la transferencia a la cuenta del BROU.`, null]);
   }
+  {
+    const pagos = pagosTarjeta(m);
+    const previos = mesesDisponibles().filter((x) => x < m).map(pagosTarjeta).filter((l) => l.length);
+    const ultimo = previos[previos.length - 1];
+    if (pagos.length) out.push(['check', 'ok', 'Tarjeta de crédito paga', `Pagaste ${textoPago(pagos)} el ${diaDe(pagos[0])} de ${mesSolo(m)}${pagos[0].comercio ? ' (' + cap(pagos[0].comercio.toLowerCase()) + ')' : ''}.`, ['Ver tarjeta', 'go:movimientos:credito']]);
+    else if (m === mesHoy() && ultimo) {
+      const diaHabitual = Math.max(...previos.slice(-3).map((l) => diaDe(l[0])));
+      const atrasado = +S.hoy.slice(8, 10) > diaHabitual + 2;
+      out[atrasado ? 'unshift' : 'push'](['card', atrasado ? 'bad' : '', atrasado ? 'No vi el pago de la tarjeta' : 'Pago de tarjeta pendiente',
+        `${atrasado ? 'Todavía no llegó el aviso de pago de este mes.' : 'Este mes todavía no la pagaste; solés hacerlo antes del día ' + diaHabitual + '.'} El mes pasado pagaste ${textoPago(ultimo)}.`, ['Ver tarjeta', 'go:movimientos:credito']]);
+    }
+  }
   fijosLista(m).filter((r) => r.nuevo).slice(0, 1).forEach((r) => out.unshift(['cal', '', `Nuevo gasto fijo: ${r.gasto}`, `Se repite todos los meses desde ${mesSolo(r.desde)}: en promedio ${money(r.porMes)} por mes.`, ['Ver tus fijos', 'go:fijos']]));
   const sr = mean(c.completos, (x) => gastoDe(deMes(x).filter((r) => SIN_RASTRO.includes(r.cat))));
   const srEste = gastoDe(deMes(m).filter((r) => SIN_RASTRO.includes(r.cat)));
@@ -475,7 +494,7 @@ function vMovimientos() {
   if (f === 'gastos') rs = rs.filter((r) => r.gasto > 0);
   if (f === 'ingresos') rs = rs.filter((r) => r.tipo === 'Ingreso');
   if (f === 'fijos') rs = rs.filter((r) => r.gasto > 0 && esFijo(r));
-  if (f === 'credito') rs = rs.filter((r) => esCredito(r) && r.gasto !== 0);
+  if (f === 'credito') rs = rs.filter((r) => (esCredito(r) && r.gasto !== 0) || r.tipo === 'Pago de tarjeta');
   if (q) rs = rs.filter((r) => (limpiar(r.comercio) + ' ' + catN(r.cat) + ' ' + r.comercio).toLowerCase().includes(q));
   rs.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
   const meses = [...new Set(rs.map((r) => r.mes))];
@@ -490,7 +509,7 @@ function vMovimientos() {
       const ingM = sum(lista.filter((r) => r.tipo === 'Ingreso'), (r) => r.monto * (r.moneda === 'USD' ? S.dolar : 1));
       const abierto = q || S.abiertos[m];
       return `<div><div class="mesgrp ${abierto ? '' : 'cerrado'}" data-mes="${m}"><span>${cap(mesNombre(m))}</span><span class="num" style="display:flex;gap:6px;align-items:center">${f === 'ingresos' ? '<span class="green">+' + money(ingM) + '</span>' : '-' + money(gas)}${ic('chev')}</span></div>
-        ${abierto && f === 'credito' ? `<p class="xs muted" style="margin:-4px 4px 8px">${['Itaú', 'Santander'].map((b) => [b, sum(lista.filter((r) => r.banco.startsWith(b)), (r) => r.gasto)]).filter((x) => x[1]).map(([b, v]) => b + ' ' + money(v)).join(' · ')}</p>` : ''}
+        ${abierto && f === 'credito' ? `<p class="xs muted" style="margin:-4px 4px 8px">${['Itaú', 'Santander'].map((b) => [b, sum(lista.filter((r) => esCredito(r) && r.banco.startsWith(b)), (r) => r.gasto)]).filter((x) => x[1]).map(([b, v]) => 'Consumos ' + b + ' ' + money(v)).join(' · ')}${pagosTarjeta(m).length ? ` · <span class="green">Pagaste ${textoPago(pagosTarjeta(m))}</span>` : ''}</p>` : ''}
         ${abierto ? `<div class="card tight">${lista.map(itemMov).join('')}</div>` : ''}</div>`;
     }).join('') : '<p class="vacio">No hay movimientos con ese filtro.</p>'}
     ${estadoHTML()}`;
@@ -943,6 +962,7 @@ const PANT = { inicio: vInicio, movimientos: vMovimientos, analisis: vAnalisis, 
 const NAVTAB = { informe: 'mas', salud: 'mas', fijos: 'mas', calculo: 'mas', conexion: 'mas' };
 function ir(tab, ancla) {
   S.tab = tab;
+  if (tab === 'movimientos' && ancla === 'credito') { S.filtro = 'credito'; ancla = null; }
   document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 's-' + tab; });
   document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.go === (NAVTAB[tab] || tab)));
   render();
